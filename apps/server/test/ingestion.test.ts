@@ -156,6 +156,7 @@ describe("keeping existing articles and summaries current", () => {
     const detail = await getStory(cluster!.id);
     expect(detail?.summarySource).toBe("llm");
     expect(detail?.summaryArticles?.map((article) => article.url)).toEqual(["https://news.example/db9"]);
+    expect(detail?.coverageAnalysis?.comparison).toBeNull();
   });
 
   it("merges a more authoritative article into the existing story, changes the primary source and re-summarises", async () => {
@@ -197,10 +198,19 @@ describe("keeping existing articles and summaries current", () => {
       ["Aggregator", link],
     ]);
 
+    expect(detail?.coverageAnalysis).toEqual({
+      sourceSummaries: detail?.summaryArticles?.map(({ id }) => ({ articleId: id, summary: expect.any(String) })),
+      comparison: "The publishers emphasize different details.",
+    });
+    for (const source of detail?.coverageAnalysis?.sourceSummaries ?? []) {
+      expect(source.summary.split(/\s+/)).toHaveLength(110);
+    }
+
     await db.update(articles).set({ excerpt: "The publisher corrected the release details." })
       .where(eq(articles.url, `${link}/`));
     const stale = await getStory(all[0]!.id);
     expect(stale?.summaryArticles).toBeUndefined();
+    expect(stale?.coverageAnalysis).toBeUndefined();
     expect(stale?.articles).toHaveLength(2);
   });
 });

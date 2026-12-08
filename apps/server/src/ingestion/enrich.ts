@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { isCategoryId, type CategoryId, type Entity, type EntityType } from "@interval/shared";
+import { isCategoryId, type CategoryId, type CoverageAnalysis, type Entity, type EntityType } from "@interval/shared";
 import { env } from "../config/env";
 import { getLLM, LLMError } from "../ai/llm";
 import { ENRICHMENT_SYSTEM, EnrichmentBatchSchema, buildEnrichmentPrompt, type EnrichmentInput } from "../ai/prompts";
@@ -79,12 +79,25 @@ export async function enrichPending(db: DB): Promise<EnrichStats> {
         system: ENRICHMENT_SYSTEM,
         prompt: buildEnrichmentPrompt(inputs),
         schema: EnrichmentBatchSchema,
-        maxTokens: 900 * inputs.length + 500,
+        maxTokens: 1200 * inputs.length + 500,
       });
       const byId = new Map(out.stories.map((s) => [s.id, s]));
       for (const input of inputs) {
         const r = byId.get(input.id);
         if (!r || !r.title.trim() || !r.summary.trim()) {
+          stats.failed++;
+          continue;
+        }
+        const summaries = new Map(r.sourceSummaries.map((source) => [source.articleId, source.summary.trim()]));
+        const coverage: CoverageAnalysis = {
+          sourceSummaries: input.sources.map(({ articleId }) => ({
+            articleId,
+            summary: clampWords(summaries.get(articleId) ?? "", 170),
+          })),
+          comparison: input.sources.length > 1 ? clampWords(r.comparison ?? "", 170) : null,
+        };
+        if (coverage.sourceSummaries.some((source) => !source.summary) ||
+            (input.sources.length > 1 && !coverage.comparison)) {
           stats.failed++;
           continue;
         }
@@ -100,6 +113,7 @@ export async function enrichPending(db: DB): Promise<EnrichStats> {
         await db.execute(sql`update clusters set
             title = ${truncate(r.title.trim().replace(/\.$/, ""), 140)},
             summary = ${clampWords(r.summary, 60)},
+            coverage_analysis = ${JSON.stringify(coverage)}::jsonb,
             why_it_matters = ${r.whyItMatters.trim() ? clampWords(r.whyItMatters, 40) : null},
             category = ${category},
             categories = array[${sql.join(categories.map((c) => sql`${c}`), sql`, `)}]::text[],

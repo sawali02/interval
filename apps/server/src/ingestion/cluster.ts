@@ -83,8 +83,8 @@ interface MemberRow {
 /** How many member articles (most authoritative first) feed an AI summary. */
 export const SUMMARY_SOURCE_COUNT = 3;
 /** Excerpt characters per source sent to the LLM. */
-export const SUMMARY_EXCERPT_CHARS = 320;
-export const SUMMARY_INPUT_VERSION = "v3";
+export const SUMMARY_EXCERPT_CHARS = 500;
+export const SUMMARY_INPUT_VERSION = "v4";
 
 export interface SummarySource {
   articleId: string;

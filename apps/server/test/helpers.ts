@@ -115,6 +115,7 @@ export const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
  * briefing prompts, and records every call so tests can assert when the LLM is (not) used.
  */
 export function fakeLLM() {
+  const publisherSummary = Array.from({ length: 22 }, () => "The publisher reports a release.").join(" ");
   const calls = { enrichment: 0, briefing: 0, enrichedIds: [] as string[], briefingPrompts: [] as string[] };
   const provider: LLMProvider = {
     name: "fake",
@@ -122,13 +123,19 @@ export function fakeLLM() {
     async generate<T>(req: GenerateRequest<T>): Promise<T> {
       if (req.system === ENRICHMENT_SYSTEM) {
         calls.enrichment++;
-        const stories = [...req.prompt.matchAll(/<story id="([^"]+)">\n\s+- \[[^\]]+\] ([^\n]+)/g)].map((m) => ({ id: m[1]!, title: m[2]! }));
+        const stories = [...req.prompt.matchAll(/<story id="([^"]+)">\n([\s\S]*?)<\/story>/g)].map((match) => ({
+          id: match[1]!,
+          title: match[2]!.match(/^\s+- \[[^\]]+\] ([^\n]+)/m)?.[1] ?? "",
+          articleIds: [...match[2]!.matchAll(/^    Article ID: ([\w-]+)$/gm)].map((source) => source[1]!),
+        }));
         calls.enrichedIds.push(...stories.map((s) => s.id));
         return {
           stories: stories.map((s) => ({
             id: s.id,
             title: `AI: ${s.title}`.slice(0, 120),
             summary: `Summary of ${s.title}`,
+            sourceSummaries: s.articleIds.map((articleId) => ({ articleId, summary: publisherSummary })),
+            comparison: s.articleIds.length > 1 ? "The publishers emphasize different details." : null,
             whyItMatters: `Why ${s.title} matters`,
             category: "software",
             secondaryCategories: [],

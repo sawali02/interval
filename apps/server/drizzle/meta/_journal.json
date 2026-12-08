@@ -29,6 +29,13 @@
       "when": 1796375436895,
       "tag": "0003_personalization",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796727859185,
+      "tag": "0004_coverage_analysis",
+      "breakpoints": true
     }
   ]
 }

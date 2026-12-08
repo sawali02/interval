@@ -3,6 +3,7 @@ import {
   bucketSizeMs,
   type ArticleRef,
   type CategoryCount,
+  type CoverageAnalysis,
   type CategoryId,
   type Engagement,
   type EntityType,
@@ -88,10 +89,10 @@ export async function getStory(id: string): Promise<StoryDetail | null> {
   const window = { start: new Date(now.getTime() - 90 * 86_400_000), end: now };
   // Same DEMO_DATA visibility rule as lists and search: a hidden demo story is not reachable by ID either.
   const visible = await visibilityFilter();
-  const [row] = await queryRows<StoryRow & { summaryInputHash: string | null; summaryModel: string | null }>(
+  const [row] = await queryRows<StoryRow & { summaryInputHash: string | null; summaryModel: string | null; coverageAnalysis: CoverageAnalysis | null }>(
     db,
     sql`select ${STORY_COLUMNS}, ${scoreExpr(window)} as score,
-          c.summary_input_hash as "summaryInputHash", c.model as "summaryModel"
+          c.summary_input_hash as "summaryInputHash", c.model as "summaryModel", c.coverage_analysis as "coverageAnalysis"
         from clusters c where c.id = ${id}::uuid and ${visible}`,
   );
   if (!row) return null;
@@ -145,7 +146,8 @@ export async function getStory(id: string): Promise<StoryDetail | null> {
         limit 4`,
   );
 
-  return { ...story, articles, summaryArticles, related: related.map(toStory) };
+  const coverageAnalysis = summaryArticles?.length ? row.coverageAnalysis ?? undefined : undefined;
+  return { ...story, articles, summaryArticles, coverageAnalysis, related: related.map(toStory) };
 }
 
 export async function getOverview(window: TimeWindow): Promise<Omit<OverviewResponse, "meta">> {

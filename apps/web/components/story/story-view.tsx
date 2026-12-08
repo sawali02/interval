@@ -47,6 +47,8 @@ export function StoryView({ id, initialData }: { id: string; initialData?: Story
 
   const summaryArticles = story.summaryArticles?.length ? story.summaryArticles : null;
   const sourceArticles = summaryArticles ?? story.articles;
+  const analysis = story.coverageAnalysis;
+  const summariesByArticle = new Map(analysis?.sourceSummaries.map((source) => [source.articleId, source.summary]));
   const timestamps = [
     { label: "First published", iso: story.publishedAt },
     story.updatedAt !== story.publishedAt ? { label: "Latest coverage", iso: story.updatedAt } : null,
@@ -77,9 +79,26 @@ export function StoryView({ id, initialData }: { id: string; initialData?: Story
             <section aria-labelledby="story-summary" className="mt-6 max-w-[65ch]">
               <h2 id="story-summary" className="eyebrow flex items-center gap-1.5 text-faint">
                 {story.summarySource === "llm" && <Sparkles className="size-3.5" aria-hidden />}
-                {story.summarySource === "llm" ? "AI summary" : "Summary"}
+                {analysis ? "AI summaries by publisher" : story.summarySource === "llm" ? "AI summary" : "Summary"}
               </h2>
-              <p className="mt-2 text-[18px] leading-relaxed text-muted">{story.summary}</p>
+              {analysis ? (
+                <div className="mt-4 space-y-5">
+                  {sourceArticles.map((article) => (
+                    <div key={article.id}>
+                      <h3 className="text-sm font-semibold text-fg">{article.sourceName}</h3>
+                      <p className="mt-1 text-sm leading-relaxed text-muted">{summariesByArticle.get(article.id)}</p>
+                    </div>
+                  ))}
+                  {analysis.comparison && (
+                    <div className="border-t border-line pt-4">
+                      <h3 className="text-sm font-semibold text-fg">How the coverage compares</h3>
+                      <p className="mt-1 text-sm leading-relaxed text-muted">{analysis.comparison}</p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-2 text-sm leading-relaxed text-muted">{story.summary}</p>
+              )}
               {story.isDemo ? (
                 <p className="mt-3 text-sm text-faint">Fictional demonstration story.</p>
               ) : sourceArticles.length > 0 ? (
