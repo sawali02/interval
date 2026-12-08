@@ -7,7 +7,7 @@ import { queryRows, type DB } from "../db/client";
 import { logger } from "../lib/logger";
 import { canonicalEntity, entityKey, mergeEntities } from "../processing/entities";
 import { truncate } from "../processing/text";
-import { loadMembers, summaryInputHash, summarySources } from "./cluster";
+import { loadMembers, SUMMARY_INPUT_VERSION, summaryInputHash, summarySources } from "./cluster";
 
 const ENTITY_TYPES = new Set(["company", "technology", "framework", "product", "topic", "person"]);
 
@@ -33,8 +33,12 @@ export async function enrichPending(db: DB): Promise<EnrichStats> {
 
   const pending = await queryRows<{ id: string }>(
     db,
-    sql`select id from clusters where summary_status = 'pending' and is_demo = false
-        order by (importance + popularity + least(source_count, 5) * 0.1) desc, first_published_at desc
+    sql`select id from clusters where is_demo = false and ${llm
+      ? sql`(summary_status in ('pending', 'heuristic')
+          or (summary_status = 'llm' and coalesce(summary_input_hash, '') not like ${SUMMARY_INPUT_VERSION + ":%"}))`
+      : sql`summary_status = 'pending' and model is null`}
+        order by (summary_status = 'pending') desc,
+          (importance + popularity + least(source_count, 5) * 0.1) desc, first_published_at desc
         limit ${llm ? env.LLM_MAX_STORIES_PER_RUN : 5000}`,
   );
   if (pending.length === 0) return stats;
@@ -119,7 +123,10 @@ export async function enrichPending(db: DB): Promise<EnrichStats> {
         // Configuration problem (bad key / model): fall back to heuristics so stories still appear complete.
         for (const input of inputs)
           await db.execute(
-            sql`update clusters set summary_status = 'heuristic', summary_input_hash = ${input.hash} where id = ${input.id}::uuid`,
+            sql`update clusters set
+                  summary_status = 'failed',
+                  summary_input_hash = case when model is null then ${input.hash} else summary_input_hash end
+                where id = ${input.id}::uuid`,
           );
         break;
       }

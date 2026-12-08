@@ -72,6 +72,8 @@ export interface ArticleRef {
 
 export interface StoryDetail extends Story {
   articles: ArticleRef[];
+  /** The stored articles supplied to the model for the current summary, when known. */
+  summaryArticles?: ArticleRef[];
   related: Story[];
 }
 
