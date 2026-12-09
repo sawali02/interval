@@ -3,6 +3,7 @@ import {
   bucketSizeMs,
   type ArticleRef,
   type CategoryCount,
+  type CoverageAnalysis,
   type CategoryId,
   type Engagement,
   type EntityType,
@@ -15,6 +16,7 @@ import {
   type TrendingTopic,
 } from "@interval/shared";
 import { getDb, queryRows } from "../db/client";
+import { summaryInputHash, summarySources } from "../ingestion/cluster";
 import { entityKey } from "../processing/entities";
 import { visibilityFilter } from "./data-mode";
 import { STORY_COLUMNS, diversify, inWindow, scoreExpr, toStory, type StoryRow, type TimeWindow } from "./story-query";
@@ -87,9 +89,11 @@ export async function getStory(id: string): Promise<StoryDetail | null> {
   const window = { start: new Date(now.getTime() - 90 * 86_400_000), end: now };
   // Same DEMO_DATA visibility rule as lists and search: a hidden demo story is not reachable by ID either.
   const visible = await visibilityFilter();
-  const [row] = await queryRows<StoryRow>(
+  const [row] = await queryRows<StoryRow & { summaryInputHash: string | null; summaryModel: string | null; coverageAnalysis: CoverageAnalysis | null }>(
     db,
-    sql`select ${STORY_COLUMNS}, ${scoreExpr(window)} as score from clusters c where c.id = ${id}::uuid and ${visible}`,
+    sql`select ${STORY_COLUMNS}, ${scoreExpr(window)} as score,
+          c.summary_input_hash as "summaryInputHash", c.model as "summaryModel", c.coverage_analysis as "coverageAnalysis"
+        from clusters c where c.id = ${id}::uuid and ${visible}`,
   );
   if (!row) return null;
 
@@ -107,20 +111,26 @@ export async function getStory(id: string): Promise<StoryDetail | null> {
     sourceName: string;
     sourceSlug: string;
     sourceHomepage: string | null;
+    sourceWeight: number;
   }>(
     db,
     sql`select a.id, a.title, a.url, a.excerpt, a.author, a.published_at as "publishedAt", a.ingested_at as "ingestedAt",
           a.engagement, a.discussion_url as "discussionUrl", a.is_demo as "isDemo",
-          s.name as "sourceName", s.slug as "sourceSlug", s.homepage as "sourceHomepage"
+          s.name as "sourceName", s.slug as "sourceSlug", s.homepage as "sourceHomepage", s.weight as "sourceWeight"
         from articles a join sources s on s.id = a.source_id
         where a.cluster_id = ${id}::uuid
         order by s.weight desc, a.published_at asc`,
   );
-  const articles: ArticleRef[] = articleRows.map((a) => ({
+  const articles: ArticleRef[] = articleRows.map(({ sourceWeight: _, ...a }) => ({
     ...a,
     publishedAt: new Date(a.publishedAt).toISOString(),
     ingestedAt: new Date(a.ingestedAt).toISOString(),
   }));
+  const story = toStory(row);
+  if (row.summaryModel) story.summarySource = "llm";
+  const summaryArticles = row.summaryModel && row.summaryInputHash === summaryInputHash(articleRows)
+    ? summarySources(articleRows).flatMap(({ articleId }) => articles.filter((article) => article.id === articleId))
+    : undefined;
 
   // Related: semantic neighbours nearby in time, falling back to shared entities.
   const related = await queryRows<StoryRow>(
@@ -136,7 +146,8 @@ export async function getStory(id: string): Promise<StoryDetail | null> {
         limit 4`,
   );
 
-  return { ...toStory(row), articles, related: related.map(toStory) };
+  const coverageAnalysis = summaryArticles?.length ? row.coverageAnalysis ?? undefined : undefined;
+  return { ...story, articles, summaryArticles, coverageAnalysis, related: related.map(toStory) };
 }
 
 export async function getOverview(window: TimeWindow): Promise<Omit<OverviewResponse, "meta">> {

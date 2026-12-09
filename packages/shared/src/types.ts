@@ -70,8 +70,16 @@ export interface ArticleRef {
   isDemo: boolean;
 }
 
+export interface CoverageAnalysis {
+  sourceSummaries: { articleId: string; summary: string }[];
+  comparison: string | null;
+}
+
 export interface StoryDetail extends Story {
+  coverageAnalysis?: CoverageAnalysis;
   articles: ArticleRef[];
+  /** The stored articles supplied to the model for the current summary, when known. */
+  summaryArticles?: ArticleRef[];
   related: Story[];
 }
 

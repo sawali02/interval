@@ -15,7 +15,7 @@ import {
   uuid,
   vector,
 } from "drizzle-orm/pg-core";
-import type { CategoryId, Engagement, Entity, Briefing } from "@interval/shared";
+import type { CategoryId, Engagement, Entity, Briefing, CoverageAnalysis } from "@interval/shared";
 
 const tsvector = customType<{ data: string }>({
   dataType() {
@@ -59,6 +59,7 @@ export const clusters = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     title: text("title").notNull(),
     summary: text("summary").notNull().default(""),
+    coverageAnalysis: jsonb("coverage_analysis").$type<CoverageAnalysis>(),
     whyItMatters: text("why_it_matters"),
     category: text("category").$type<CategoryId>().notNull(),
     categories: text("categories").array().$type<CategoryId[]>().notNull().default(sql`'{}'::text[]`),

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { cleanItems } from "../src/ingestion/clean";
 import { classify } from "../src/processing/classify";
-import { summaryInputHash } from "../src/ingestion/cluster";
+import { summaryInputHash, summarySources } from "../src/ingestion/cluster";
 import { parseTrustProxy } from "../src/api/rate-limit";
 import { HttpError, isTransientError, parseRetryAfter } from "../src/sources/adapters";
 import { RetryError, withRetry } from "../src/lib/retry";
@@ -108,6 +108,7 @@ describe("feed cleaning", () => {
 
 describe("summary fingerprint", () => {
   const m = (sourceName: string, sourceWeight: number, title: string, excerpt = "Excerpt text for the story.") => ({
+    id: `${sourceName}:${title}`,
     sourceName,
     sourceWeight,
     title,
@@ -126,6 +127,12 @@ describe("summary fingerprint", () => {
     expect(summaryInputHash([m("A", 0.5, "Headline (corrected)")])).not.toBe(summaryInputHash(base));
     expect(summaryInputHash([m("A", 0.5, "Headline", "A different excerpt now.")])).not.toBe(summaryInputHash(base));
     expect(summaryInputHash([...base, m("Official", 0.95, "Official post")])).not.toBe(summaryInputHash(base));
+  });
+
+  it("selects one article per publisher and resolves equal ranks consistently", () => {
+    const articles = [m("A", 0.9, "Second"), m("A", 0.9, "First"), m("B", 0.8, "Another publisher")];
+    expect(summarySources(articles).map((source) => source.articleId)).toEqual(["A:First", "B:Another publisher"]);
+    expect(summaryInputHash(articles)).toBe(summaryInputHash([...articles].reverse()));
   });
 });
 

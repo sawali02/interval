@@ -83,26 +83,36 @@ interface MemberRow {
 /** How many member articles (most authoritative first) feed an AI summary. */
 export const SUMMARY_SOURCE_COUNT = 3;
 /** Excerpt characters per source sent to the LLM. */
-export const SUMMARY_EXCERPT_CHARS = 320;
+export const SUMMARY_EXCERPT_CHARS = 500;
+export const SUMMARY_INPUT_VERSION = "v4";
 
 export interface SummarySource {
+  articleId: string;
   name: string;
   title: string;
   excerpt: string;
   publishedAt: string;
 }
 
-type SummaryMember = Pick<MemberRow, "title" | "excerpt" | "publishedAt" | "sourceName" | "sourceWeight">;
+type SummaryMember = Pick<MemberRow, "id" | "title" | "excerpt" | "publishedAt" | "sourceName" | "sourceWeight">;
 
 /**
  * Exactly the source text an AI summary is generated from: the most authoritative members (highest source
  * weight, then earliest), with excerpts trimmed to the prompt budget.
  */
 export function summarySources(members: SummaryMember[]): SummarySource[] {
+  const publishers = new Set<string>();
   return [...members]
-    .sort((a, b) => b.sourceWeight - a.sourceWeight || new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime())
+    .sort((a, b) => b.sourceWeight - a.sourceWeight ||
+      new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime() || a.id.localeCompare(b.id))
+    .filter((member) => {
+      if (publishers.has(member.sourceName)) return false;
+      publishers.add(member.sourceName);
+      return true;
+    })
     .slice(0, SUMMARY_SOURCE_COUNT)
     .map((m) => ({
+      articleId: m.id,
       name: m.sourceName,
       title: m.title,
       excerpt: truncate(m.excerpt ?? "", SUMMARY_EXCERPT_CHARS),
@@ -116,8 +126,8 @@ export function summarySources(members: SummaryMember[]): SummarySource[] {
  * unchanged stories are never re-sent to the LLM.
  */
 export function summaryInputHash(members: SummaryMember[]): string {
-  const inputs = summarySources(members).map((s) => [s.name, s.title, s.excerpt, s.publishedAt.slice(0, 10)]);
-  return `v2:${sha1(JSON.stringify(inputs)).slice(0, 16)}`;
+  const inputs = summarySources(members).map((s) => [s.articleId, s.name, s.title, s.excerpt, s.publishedAt.slice(0, 10)]);
+  return `${SUMMARY_INPUT_VERSION}:${sha1(JSON.stringify(inputs)).slice(0, 16)}`;
 }
 
 export async function loadMembers(db: DB, clusterId: string): Promise<MemberRow[]> {

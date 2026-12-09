@@ -4,6 +4,7 @@ import { closeDb, getDb, queryRows } from "../src/db/client";
 import { articles, clusters, ingestionRuns, sources } from "../src/db/schema";
 import { runIngestion } from "../src/ingestion/pipeline";
 import { setLLMProviderForTesting } from "../src/ai/llm";
+import { getStory } from "../src/services/news";
 import { feed, fakeLLM, hoursAgo, resetDb, source, startFixtureServer, type FixtureServer } from "./helpers";
 
 let fx: FixtureServer;
@@ -147,6 +148,15 @@ describe("keeping existing articles and summaries current", () => {
     const [cluster] = await db.select().from(clusters);
     expect(cluster!.title).toBe("Database 9 ships as stable release");
     expect(cluster!.summary).toMatch(/generally available/);
+
+    const llm = fakeLLM();
+    setLLMProviderForTesting(llm.provider);
+    await runIngestion("cli", { catalog });
+    expect(llm.calls.enrichment).toBe(1);
+    const detail = await getStory(cluster!.id);
+    expect(detail?.summarySource).toBe("llm");
+    expect(detail?.summaryArticles?.map((article) => article.url)).toEqual(["https://news.example/db9"]);
+    expect(detail?.coverageAnalysis?.comparison).toBeNull();
   });
 
   it("merges a more authoritative article into the existing story, changes the primary source and re-summarises", async () => {
@@ -180,6 +190,28 @@ describe("keeping existing articles and summaries current", () => {
     expect(llm.calls.enrichment).toBe(2);
     const rows = await queryRows<{ n: number }>(db, sql`select count(*)::int as n from clusters where summary_status = 'pending'`);
     expect(rows[0]!.n).toBe(0);
+
+    const detail = await getStory(all[0]!.id);
+    expect(detail?.summarySource).toBe("llm");
+    expect(detail?.summaryArticles?.map((article) => [article.sourceName, article.url])).toEqual([
+      ["Vendor Blog", `${link}/`],
+      ["Aggregator", link],
+    ]);
+
+    expect(detail?.coverageAnalysis).toEqual({
+      sourceSummaries: detail?.summaryArticles?.map(({ id }) => ({ articleId: id, summary: expect.any(String) })),
+      comparison: "The publishers emphasize different details.",
+    });
+    for (const source of detail?.coverageAnalysis?.sourceSummaries ?? []) {
+      expect(source.summary.split(/\s+/)).toHaveLength(110);
+    }
+
+    await db.update(articles).set({ excerpt: "The publisher corrected the release details." })
+      .where(eq(articles.url, `${link}/`));
+    const stale = await getStory(all[0]!.id);
+    expect(stale?.summaryArticles).toBeUndefined();
+    expect(stale?.coverageAnalysis).toBeUndefined();
+    expect(stale?.articles).toHaveLength(2);
   });
 });
 
